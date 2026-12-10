@@ -56,9 +56,6 @@ float temperature = NAN;
 float humidity = NAN;
 int soundPeakToPeak = 0;
 
-int windowMin = 4095;
-int windowMax = 0;
-
 unsigned long lastDHTRead = 0;
 unsigned long lastSyncTick = 0;
 unsigned long lastBufferInsert = 0;
@@ -67,13 +64,33 @@ bool oledReady = false;
 
 // =================================
 // MICROPHONE READING (MAX9814)
-// Samples continuously across the 500ms window at ~7 kHz
-// so short claps and speech peaks are never missed.
+// Uses 4x oversampling + DC-centered mean absolute deviation
+// over an isolated 45ms burst to eliminate single-sample ADC spikes
+// and DHT22/OLED switching noise.
 // =================================
-void sampleMicrophone() {
-  int reading = analogRead(MIC_PIN);
-  if (reading < windowMin) windowMin = reading;
-  if (reading > windowMax) windowMax = reading;
+void readMicrophone() {
+  const int MIC_SAMPLES = 200;
+  int samples[MIC_SAMPLES];
+  long sum = 0;
+
+  for (int i = 0; i < MIC_SAMPLES; i++) {
+    int s = (analogRead(MIC_PIN) + analogRead(MIC_PIN) +
+             analogRead(MIC_PIN) + analogRead(MIC_PIN)) >> 2;
+    samples[i] = s;
+    sum += s;
+    delayMicroseconds(200);
+  }
+
+  int dcMean = (int)(sum / MIC_SAMPLES);
+  long absDevSum = 0;
+  for (int i = 0; i < MIC_SAMPLES; i++) {
+    absDevSum += abs(samples[i] - dcMean);
+  }
+
+  // Convert mean absolute AC deviation to equivalent peak-to-peak
+  int p2p = (int)((absDevSum * 314L) / (MIC_SAMPLES * 100L));
+  if (p2p > 4095) p2p = 4095;
+  soundPeakToPeak = p2p;
 }
 
 // =================================
@@ -234,17 +251,13 @@ void setup() {
 // MAIN LOOP
 // =================================
 void loop() {
-  sampleMicrophone();
-
   unsigned long nowMs = millis();
 
   if (nowMs - lastSyncTick >= SYNC_INTERVAL_MS) {
     lastSyncTick = nowMs;
 
-    // 1. Finalize peak-to-peak across the full 500ms window and reset
-    soundPeakToPeak = (windowMax >= windowMin) ? (windowMax - windowMin) : 0;
-    windowMin = 4095;
-    windowMax = 0;
+    // 1. Read microphone using 4x oversampling + DC-centered AC deviation
+    readMicrophone();
 
     // 2. Poll DHT22 at safe 2s cadence
     if (nowMs - lastDHTRead >= DHT_INTERVAL_MS || lastDHTRead == 0) {
@@ -274,12 +287,5 @@ void loop() {
     printCSVRecord(nowMs);
   }
 
-  delayMicroseconds(100);
-
-  // Yield 1 ms periodically so the ESP32 FreeRTOS watchdog stays happy.
-  static int yieldCounter = 0;
-  if (++yieldCounter >= 100) {
-    yieldCounter = 0;
-    delay(1);
-  }
+  delay(10);
 }
