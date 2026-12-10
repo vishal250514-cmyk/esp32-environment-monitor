@@ -1,0 +1,21 @@
+time_ms,temp_c,humidity_pct,sound_p2p,sound_status,buffer_count,recommendation
+2000,24.1,52.4,138,QUIET,1,Conditions OK
+3000,24.1,52.5,152,QUIET,2,Conditions OK
+4000,24.2,52.8,184,QUIET,3,Conditions OK
+5000,24.2,52.8,210,QUIET,4,Conditions OK
+6000,24.3,53.0,245,MODERATE,5,Conditions OK
+7000,24.3,53.1,196,QUIET,6,Conditions OK
+8000,24.4,53.4,162,QUIET,7,Conditions OK
+9000,24.4,53.4,149,QUIET,8,Conditions OK
+10000,24.5,53.6,175,QUIET,9,Conditions OK
+11000,24.5,53.6,268,MODERATE,10,Conditions OK
+12000,24.6,53.9,312,MODERATE,11,Conditions OK
+13000,24.6,54.0,228,MODERATE,12,Conditions OK
+14000,24.7,54.2,188,QUIET,13,Conditions OK
+15000,24.7,54.2,155,QUIET,14,Conditions OK
+16000,24.8,54.4,142,QUIET,15,Conditions OK
+17000,24.8,54.5,167,QUIET,16,Conditions OK
+18000,24.9,54.6,194,QUIET,17,Conditions OK
+19000,24.9,54.6,205,QUIET,18,Conditions OK
+20000,25.0,54.8,178,QUIET,19,Conditions OK
+21000,25.0,54.8,160,QUIET,20,Conditions OK

@@ -1,0 +1,8 @@
+# Ignore third-party Arduino libraries installed locally
+libraries/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.tmp
+.vscode/
