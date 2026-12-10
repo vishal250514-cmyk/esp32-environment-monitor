@@ -367,8 +367,15 @@
     renderRecorderBar();
 
     if (state.records.length === 0) {
+      el.dataSourceLabel.textContent = state.serialConnected
+        ? "Live ESP32 (Waiting...)"
+        : "No Data";
+      el.gpioAlertState.textContent = "LOW";
+      el.uptimeDisplay.textContent = "00:00:00";
       el.tempValue.textContent = "--";
+      el.tempMinMax.textContent = "Min -- / Max -- °C";
       el.humValue.textContent = "--";
+      el.humMinMax.textContent = "Min -- / Max -- %";
       el.soundP2PValue.textContent = "--";
       el.avgSoundValue.textContent = "--";
       el.bufferCountValue.textContent = "0";
@@ -871,6 +878,12 @@
     try {
       const port = await navigator.serial.requestPort();
       await port.open({ baudRate: 115200 });
+      try {
+        // Assert DTR/RTS so ESP32-S3 native USB CDC streams without waiting for Serial Monitor
+        await port.setSignals({ dataTerminalReady: true, requestToSend: true });
+      } catch {
+        // Ignore on drivers that do not implement modem control lines
+      }
 
       state.serialPort = port;
       state.serialConnected = true;
