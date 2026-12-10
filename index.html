@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Environment Monitor — ESP32 Live OLED Sync &amp; Recorder</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <span class="pulse-dot"></span>
+        </div>
+        <div>
+          <h1>Environment Monitor</h1>
+          <p class="subtitle">ESP32 • DHT22 (GPIO 4) • MAX9814 (GPIO 5) • SSD1306 OLED (0x3C)</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="control-group">
+          <label for="scenarioSelect" class="sr-only">Sample Scenario</label>
+          <select id="scenarioSelect" class="select-input" title="Choose sample dataset scenario">
+            <option value="live">Sample: Live Classroom Stream</option>
+            <option value="normal">Sample: Morning Lecture (Conditions OK)</option>
+            <option value="warm">Sample: Warm Afternoon (Ventilate room)</option>
+            <option value="humid">Sample: Rainy Day Humidity (Check airflow)</option>
+            <option value="loud">Sample: Group Activity (Reduce noise)</option>
+          </select>
+        </div>
+
+        <button id="playPauseBtn" class="btn btn-secondary" type="button" title="Pause or resume sample stream">
+          <span id="playPauseIcon">⏸</span>
+          <span id="playPauseText">Pause Stream</span>
+        </button>
+
+        <button id="serialConnectBtn" class="btn btn-primary" type="button" title="Connect to ESP32 over USB Web Serial (115200 baud)">
+          🔌 Connect ESP32 (Serial)
+        </button>
+
+        <button id="themeToggleBtn" class="btn btn-icon" type="button" title="Toggle Light / Dark theme" aria-label="Toggle theme">
+          🌙
+        </button>
+      </div>
+    </header>
+
+    <!-- Connection Notice Banner (shown on Web Serial hints/errors) -->
+    <div id="noticeBanner" class="notice-banner" hidden role="alert">
+      <span id="noticeText"></span>
+      <button id="dismissNoticeBtn" class="btn btn-ghost small" type="button">Dismiss</button>
+    </div>
+
+    <!-- Real Data Recorder & OLED Sync Bar -->
+    <section class="card recorder-bar" aria-label="Real data recorder controls">
+      <div class="recorder-left">
+        <span id="recBadge" class="rec-badge rec-idle">STANDBY</span>
+        <div>
+          <div class="recorder-title">
+            Real Data Session Recorder
+            <span class="sync-tag" id="oledSyncBadge">Sample Mode</span>
+          </div>
+          <p class="recorder-meta" id="recorderMeta">
+            Connect your ESP32 via USB Serial to stream exact OLED readings and record real sensor data (persisted locally).
+          </p>
+        </div>
+      </div>
+
+      <div class="recorder-right">
+        <div class="rec-stat">
+          <span class="rec-stat-label">Recorded Rows</span>
+          <span class="rec-stat-value mono" id="recordedCountVal">0</span>
+        </div>
+        <div class="rec-stat">
+          <span class="rec-stat-label">Last Frame</span>
+          <span class="rec-stat-value mono" id="lastSyncTimeVal">--</span>
+        </div>
+        <button id="recordToggleBtn" class="btn btn-secondary small" type="button">● Record</button>
+        <button id="downloadRecordedBtn" class="btn btn-primary small" type="button" disabled>⬇ Save Recorded CSV</button>
+        <button id="clearRecordedBtn" class="btn btn-ghost small" type="button" disabled>Clear</button>
+      </div>
+    </section>
+
+    <!-- Status & Recommendation Banner -->
+    <section id="recommendationBanner" class="status-banner status-ok" aria-live="polite">
+      <div class="status-banner-left">
+        <span class="status-badge" id="statusBadge">CONDITIONS OK</span>
+        <div>
+          <strong id="recommendationTitle">Conditions OK</strong>
+          <span class="status-desc" id="recommendationDesc">
+            Temperature &lt; 30.0 °C, Humidity &lt; 70.0 %, and Sound Peak-to-Peak &lt; 500.
+          </span>
+        </div>
+      </div>
+      <div class="status-banner-right">
+        <div class="meta-pill">
+          <span class="meta-label">Data Source</span>
+          <span class="meta-value" id="dataSourceLabel">Sample Telemetry</span>
+        </div>
+        <div class="meta-pill">
+          <span class="meta-label">GPIO 6 Alert</span>
+          <span class="meta-value" id="gpioAlertState">LOW</span>
+        </div>
+        <div class="meta-pill">
+          <span class="meta-label">ESP32 Uptime</span>
+          <span class="meta-value mono" id="uptimeDisplay">00:00:20</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Primary KPI Cards -->
+    <section class="kpi-grid" aria-label="Current sensor readings">
+      <article class="card kpi-card">
+        <div class="kpi-header">
+          <span class="kpi-label">Temperature <span class="pin-tag">DHT22 • GPIO 4</span></span>
+          <span class="threshold-chip" id="tempThresholdChip">Threshold &ge; 30.0 °C</span>
+        </div>
+        <div class="kpi-value-row">
+          <span class="kpi-value mono" id="tempValue">--</span>
+          <span class="kpi-unit">°C</span>
+        </div>
+        <div class="kpi-footer">
+          <span id="tempMinMax">Min -- / Max -- °C</span>
+          <span class="cadence-note">2s poll</span>
+        </div>
+      </article>
+
+      <article class="card kpi-card">
+        <div class="kpi-header">
+          <span class="kpi-label">Humidity <span class="pin-tag">DHT22 • GPIO 4</span></span>
+          <span class="threshold-chip" id="humThresholdChip">Threshold &ge; 70.0 %</span>
+        </div>
+        <div class="kpi-value-row">
+          <span class="kpi-value mono" id="humValue">--</span>
+          <span class="kpi-unit">%</span>
+        </div>
+        <div class="kpi-footer">
+          <span id="humMinMax">Min -- / Max -- %</span>
+          <span class="cadence-note">2s poll</span>
+        </div>
+      </article>
+
+      <article class="card kpi-card">
+        <div class="kpi-header">
+          <span class="kpi-label">Sound Peak-to-Peak <span class="pin-tag">MAX9814 • GPIO 5</span></span>
+          <span class="sound-pill sound-quiet" id="soundStatusPill">QUIET</span>
+        </div>
+        <div class="kpi-value-row">
+          <span class="kpi-value mono" id="soundP2PValue">--</span>
+          <span class="kpi-unit">ADC (12-bit)</span>
+        </div>
+        <div class="kpi-footer">
+          <span>20-sample avg: <strong class="mono" id="avgSoundValue">--</strong></span>
+          <span class="cadence-note">100 samples/read</span>
+        </div>
+      </article>
+
+      <article class="card kpi-card">
+        <div class="kpi-header">
+          <span class="kpi-label">Circular Buffer <span class="pin-tag">SensorRecord[20]</span></span>
+          <span class="threshold-chip" id="bufferFillChip">20 / 20 slots</span>
+        </div>
+        <div class="kpi-value-row">
+          <span class="kpi-value mono" id="bufferCountValue">20</span>
+          <span class="kpi-unit">/ 20</span>
+        </div>
+        <div class="buffer-bar-wrap" aria-hidden="true">
+          <div class="buffer-bar-fill" id="bufferBarFill" style="width: 100%"></div>
+        </div>
+        <div class="kpi-footer">
+          <span>500ms OLED sync • 1s log</span>
+          <span class="cadence-note" id="writeIdxLabel">Idx: 0</span>
+        </div>
+      </article>
+    </section>
+
+    <!-- Main Content: Charts + Virtual OLED / Simulator -->
+    <section class="main-grid">
+      <!-- Left: Time-Series Charts -->
+      <div class="card chart-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Circular Buffer Telemetry (Latest 20 Records)</h2>
+            <p class="panel-subtitle">Synchronized with OLED snapshots • Hover any point to inspect record</p>
+          </div>
+          <div class="chart-legend">
+            <span class="legend-item"><i class="swatch swatch-temp"></i> Temp (°C)</span>
+            <span class="legend-item"><i class="swatch swatch-hum"></i> Humidity (%)</span>
+            <span class="legend-item"><i class="swatch swatch-sound"></i> Sound P2P</span>
+          </div>
+        </div>
+
+        <div class="charts-stack">
+          <div class="chart-box">
+            <div class="chart-box-header">
+              <span>Temperature (°C) &amp; Humidity (%)</span>
+              <span class="chart-ref">Alert lines: 30.0 °C / 70.0 %</span>
+            </div>
+            <div class="svg-wrap" id="climateChartWrap">
+              <svg id="climateChart" viewBox="0 0 720 200" role="img" aria-label="Temperature and Humidity chart"></svg>
+              <div class="chart-tooltip" id="climateTooltip" hidden></div>
+            </div>
+          </div>
+
+          <div class="chart-box">
+            <div class="chart-box-header">
+              <span>MAX9814 Acoustic Peak-to-Peak (0–4095)</span>
+              <span class="chart-ref">QUIET &lt; 220 • MODERATE 220–499 • LOUD &ge; 500</span>
+            </div>
+            <div class="svg-wrap" id="soundChartWrap">
+              <svg id="soundChart" viewBox="0 0 720 175" role="img" aria-label="Sound Peak-to-Peak chart"></svg>
+              <div class="chart-tooltip" id="soundTooltip" hidden></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Virtual SSD1306 OLED + Threshold Sandbox + Hardware Pinout -->
+      <div class="side-stack">
+        <!-- Virtual SSD1306 OLED -->
+        <article class="card oled-panel">
+          <div class="panel-header compact">
+            <div>
+              <h2>SSD1306 OLED Mirror</h2>
+              <p class="panel-subtitle">Exact 128×64 frame parity (0x3C • SDA 8, SCL 9)</p>
+            </div>
+            <select id="oledModeSelect" class="select-input small" aria-label="OLED Firmware Display Mode">
+              <option value="sketch2">Live / Sketch 2 (Advice)</option>
+              <option value="sketch1">Sketch 1 (Peak-to-Peak)</option>
+            </select>
+          </div>
+
+          <div class="oled-bezel">
+            <div class="oled-screen" id="oledScreen" role="region" aria-label="Simulated 128x64 OLED Display">
+              <div class="oled-line oled-title">ENVIRONMENT MONITOR</div>
+              <div class="oled-divider"></div>
+              <div class="oled-line" id="oledTemp">Temperature: --</div>
+              <div class="oled-line" id="oledHum">Humidity: --</div>
+              <div class="oled-line" id="oledSound">Sound: QUIET</div>
+              <div class="oled-line" id="oledLine5">Advice: Conditions OK</div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Interactive Threshold Sandbox -->
+        <article class="card sandbox-panel" id="sandboxPanel">
+          <div class="panel-header compact">
+            <div>
+              <h2>Interactive Sensor Override</h2>
+              <p class="panel-subtitle">Test firmware classification &amp; priority rules</p>
+            </div>
+            <button id="resetOverrideBtn" class="btn btn-ghost small" type="button">Auto Sample</button>
+          </div>
+
+          <div class="slider-list">
+            <div class="slider-item">
+              <div class="slider-label-row">
+                <label for="tempSlider">Temperature (°C)</label>
+                <span class="mono" id="tempSliderVal">24.6 °C</span>
+              </div>
+              <input id="tempSlider" type="range" min="15" max="40" step="0.1" value="24.6" />
+            </div>
+
+            <div class="slider-item">
+              <div class="slider-label-row">
+                <label for="humSlider">Humidity (%)</label>
+                <span class="mono" id="humSliderVal">52.0 %</span>
+              </div>
+              <input id="humSlider" type="range" min="20" max="95" step="0.5" value="52.0" />
+            </div>
+
+            <div class="slider-item">
+              <div class="slider-label-row">
+                <label for="soundSlider">Sound Peak-to-Peak</label>
+                <span class="mono" id="soundSliderVal">145</span>
+              </div>
+              <input id="soundSlider" type="range" min="20" max="900" step="5" value="145" />
+            </div>
+          </div>
+        </article>
+
+        <!-- Hardware Pinout & Architecture -->
+        <article class="card pinout-panel">
+          <h2>Hardware &amp; Firmware Spec</h2>
+          <dl class="spec-list">
+            <div class="spec-row">
+              <dt>OLED (SSD1306 128×64)</dt>
+              <dd class="mono">SDA: GPIO 8 • SCL: GPIO 9 • 0x3C</dd>
+            </div>
+            <div class="spec-row">
+              <dt>DHT22 Temp/Humidity</dt>
+              <dd class="mono">DATA: GPIO 4 (2000ms interval)</dd>
+            </div>
+            <div class="spec-row">
+              <dt>MAX9814 Microphone</dt>
+              <dd class="mono">ADC: GPIO 5 (12-bit, ADC_11db)</dd>
+            </div>
+            <div class="spec-row">
+              <dt>Alert Output</dt>
+              <dd class="mono">GPIO 6 HIGH when P2P &ge; 500</dd>
+            </div>
+            <div class="spec-row">
+              <dt>OLED ↔ Web Serial Sync</dt>
+              <dd class="mono">115200 baud CSV (500ms tick)</dd>
+            </div>
+          </dl>
+        </article>
+      </div>
+    </section>
+
+    <!-- Bottom: Circular Buffer CSV Table & Raw Serial Console -->
+    <section class="card table-panel">
+      <div class="panel-header">
+        <div>
+          <h2>Live Telemetry Log &amp; Circular Buffer</h2>
+          <p class="panel-subtitle mono">time_ms,temp_c,humidity_pct,sound_p2p,sound_status,buffer_count,recommendation</p>
+        </div>
+        <div class="table-actions">
+          <label class="btn btn-secondary small file-btn">
+            📂 Import CSV
+            <input id="csvImportInput" type="file" accept=".csv,.txt" hidden />
+          </label>
+          <button id="exportCsvBtn" class="btn btn-secondary small" type="button">⬇ Export Buffer CSV</button>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>time_ms</th>
+              <th>temp_c</th>
+              <th>humidity_pct</th>
+              <th>sound_p2p</th>
+              <th>sound_status</th>
+              <th>buffer_count</th>
+              <th>recommendation</th>
+            </tr>
+          </thead>
+          <tbody id="csvTableBody"></tbody>
+        </table>
+      </div>
+
+      <details class="serial-console-wrap">
+        <summary>Raw Serial Output Monitor (Latest 15 lines)</summary>
+        <pre id="rawSerialConsole" class="raw-serial-console mono">Waiting for ESP32 Serial connection...</pre>
+      </details>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
